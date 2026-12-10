@@ -1,0 +1,19 @@
+rules_version = '2';
+
+// Smiski Tracker: each signed-in person has one document,
+// collections/<their user id>, holding their checklist. Only they can read,
+// change or delete it. Nothing else in the database can be read or written.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /collections/{uid} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+
+      allow create, update: if request.auth != null
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['items', 'updatedAt'])
+        && request.resource.data.items is map
+        && request.resource.data.items.size() <= 2000
+        && request.resource.data.updatedAt == request.time;
+    }
+  }
+}

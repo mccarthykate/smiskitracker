@@ -94,6 +94,45 @@ stat_tile <- function(title, output_id, sub_id) {
   )
 }
 
+# Sign-in box at the top of the sidebar. tracker.js shows it once Firebase is
+# set up (app/www/firebase-config.js) and fills it in; data-state switches
+# between the signed-out and signed-in halves.
+account_box <- function() {
+  div(
+    id = "account", class = "account", hidden = NA, `data-state` = "out",
+    div(
+      class = "account-out",
+      tags$p(class = "account-pitch", "Sign in to see your collection on any device."),
+      tags$button(
+        type = "button", class = "btn btn-sm w-100 account-signin",
+        HTML('<svg class="g-logo" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.6 13.2l7.9 6.2C12.4 13.7 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 7l7.4 5.7c4.3-4 6.9-9.9 6.9-17.2z"/><path fill="#FBBC05" d="M10.5 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.2C.9 16.5 0 20.1 0 24s.9 7.5 2.6 10.8l7.9-6.2z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.7c-2.1 1.4-4.8 2.3-8.5 2.3-6.3 0-11.6-4.2-13.5-10l-7.9 6.2C6.6 42.6 14.6 48 24 48z"/></svg>'),
+        "Sign in with Google"
+      )
+    ),
+    div(
+      class = "account-in",
+      div(
+        class = "account-who",
+        tags$img(class = "account-photo", alt = "", width = 36, height = 36,
+                 referrerpolicy = "no-referrer", hidden = NA),
+        div(
+          class = "account-names",
+          tags$span(class = "account-name"),
+          tags$span(class = "account-email")
+        )
+      ),
+      div(
+        class = "account-actions",
+        tags$button(type = "button", class = "btn btn-link btn-sm account-signout", "Sign out"),
+        tags$button(type = "button", class = "btn btn-link btn-sm account-delete",
+                    "Delete my saved collection")
+      )
+    ),
+    tags$p(class = "account-status", role = "status", `aria-live` = "polite"),
+    tags$hr()
+  )
+}
+
 # ---- UI ---------------------------------------------------------------------
 
 ui <- page_sidebar(
@@ -114,6 +153,7 @@ ui <- page_sidebar(
     bg = "#EEF4E6",
     # On phones the sidebar becomes a slide-out menu (see tracker.js / styles.css)
     open = list(desktop = "open", mobile = "always"),
+    account_box(),
     textInput("search", "Search", placeholder = "e.g. Peeking"),
     selectizeInput(
       "collections", "Collections", choices = collections, multiple = TRUE,
@@ -126,7 +166,7 @@ ui <- page_sidebar(
     checkboxInput("secrets_only", "Secrets only", FALSE),
     tags$button(type = "button", class = "btn btn-primary w-100 menu-done", "Show figures"),
     tags$hr(),
-    tags$h6("Your collection is saved in this browser"),
+    tags$h6(class = "storage-title", "Your collection is saved in this browser"),
     tags$p(
       class = "small text-muted",
       "Download a backup to keep it safe, or to move it to another device."
@@ -143,6 +183,12 @@ ui <- page_sidebar(
         href = "https://docs.google.com/spreadsheets/d/1U4l4ugaL8UG7wzEfQqQ1h_oYYX0s0tGpqw9XV_cxnms/",
         target = "_blank", rel = "noopener", "Smiski collection sheet"
       ), "."
+    ),
+    tags$p(
+      class = "small text-muted about account-privacy",
+      "If you sign in, your Google name, email address and checklist are stored with ",
+      "Google Firebase so your collection can follow you between devices. Nothing else ",
+      "is collected, and “Delete my saved collection” removes it."
     )
   ),
   tags$head(
@@ -152,6 +198,7 @@ ui <- page_sidebar(
       href = "https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;800&display=swap"
     ),
     tags$link(rel = "stylesheet", href = "styles.css"),
+    tags$script(src = "firebase-config.js"),
     tags$script(src = "tracker.js")
   ),
   div(
@@ -187,10 +234,9 @@ server <- function(input, output, session) {
     ))
   }
 
-  # Browser sends back what it saved last time
-  observeEvent(input$saved_state, {
+  # Turn a saved collection ({id: {have, date}}) into app state
+  state_from <- function(saved) {
     st <- empty_state()
-    saved <- input$saved_state$data
     if (is.list(saved) && length(saved)) {
       for (id in intersect(names(saved), smiskis$id)) {
         rec <- saved[[id]]
@@ -198,9 +244,30 @@ server <- function(input, output, session) {
         if (st$have[[id]] && is.character(rec$date)) st$date[[id]] <- rec$date
       }
     }
-    state(st)
+    st
+  }
+  from_account <- FALSE
+
+  # Browser sends back what it saved last time
+  observeEvent(input$saved_state, {
+    if (from_account) return() # the account's copy already arrived
+    state(state_from(input$saved_state$data))
     loaded(TRUE)
   }, once = TRUE)
+
+  # The signed-in account's copy: on sign-in, sign-out, or a change made on
+  # another device. The browser has already stored it, so no save here.
+  observeEvent(input$cloud_state, {
+    st <- state_from(input$cloud_state$data)
+    from_account <<- TRUE
+    changed <- !identical(st, state())
+    state(st)
+    if (!loaded()) {
+      loaded(TRUE)
+    } else if (changed) {
+      redraw(redraw() + 1)
+    }
+  })
 
   # Ticking or unticking a figure
   observeEvent(input$toggle, {
@@ -328,7 +395,11 @@ server <- function(input, output, session) {
   observeEvent(input$clear, {
     showModal(modalDialog(
       title = "Clear your whole collection?",
-      "This unticks every figure saved in this browser. Download a backup first if you might want it back.",
+      if (isTRUE(input$signed_in)) {
+        "This unticks every figure in your account, on all your devices. Download a backup first if you might want it back."
+      } else {
+        "This unticks every figure saved in this browser. Download a backup first if you might want it back."
+      },
       footer = tagList(
         modalButton("Cancel"),
         actionButton("clear_confirm", "Clear everything", class = "btn-danger")
