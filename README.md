@@ -20,9 +20,10 @@ visit takes a little while to load because R is downloaded into the browser.
 |---|---|
 | `app/app.R` | The Shiny app (interface and logic) |
 | `app/smiskis.csv` | Every figure: collection, name, secret or not, and its picture |
-| `app/www/` | Styles (`styles.css`), saving and syncing (`tracker.js`), Firebase settings (`firebase-config.js`) |
+| `app/www/` | Styles (`styles.css`), saving and syncing (`tracker.js`), sign-in (`cloud.js`, `firebase-config.js`) |
 | `images/` | A picture of each figure, taken from the Google Sheet |
 | `R/update_smiskis.R` | Rebuilds `smiskis.csv` and `images/` from the Google Sheet |
+| `R/build_site.R` | Builds the published website into `site/` (used by GitHub too) |
 | `firestore.rules` | Who can read and change saved collections (each person: only their own) |
 | `FIREBASE_SETUP.md` | How to set up sign-in |
 | `tests/test_server.R` | Checks the app's logic: `Rscript tests/test_server.R` |
@@ -49,8 +50,7 @@ then commit and push. The site updates by itself a few minutes later.
 **Preview the published version locally:**
 
 ```r
-shinylive::export("app", "site")
-file.copy("images", "site", recursive = TRUE); file.rename("site/images", "site/img")
+source("R/build_site.R")
 httpuv::runStaticServer("site")
 ```
 

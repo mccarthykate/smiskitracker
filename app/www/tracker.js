@@ -361,48 +361,17 @@ $(function () {
     });
   });
 
-  // Load Firebase only when the site has been set up for it
-  if (window.SMISKI_CLOUD_TEST) {
-    startCloud(window.SMISKI_CLOUD_TEST);
-  } else if (window.SMISKI_FIREBASE && window.SMISKI_FIREBASE.apiKey) {
-    var FB = "https://www.gstatic.com/firebasejs/12.6.0/";
-    Promise.all([
-      import(FB + "firebase-app.js"),
-      import(FB + "firebase-auth.js"),
-      import(FB + "firebase-firestore.js")
-    ]).then(function (m) {
-      var fbApp = m[0], fbAuth = m[1], fs = m[2];
-      var app = fbApp.initializeApp(window.SMISKI_FIREBASE);
-      var auth = fbAuth.getAuth(app);
-      var db = fs.getFirestore(app);
-      var ref = function (uid) {
-        return fs.doc(db, "collections", uid);
-      };
-      startCloud({
-        onUser: function (cb) {
-          return fbAuth.onAuthStateChanged(auth, cb);
-        },
-        signIn: function () {
-          var provider = new fbAuth.GoogleAuthProvider();
-          provider.setCustomParameters({ prompt: "select_account" });
-          return fbAuth.signInWithPopup(auth, provider);
-        },
-        signOut: function () {
-          return fbAuth.signOut(auth);
-        },
-        watch: function (uid, onData, onError) {
-          return fs.onSnapshot(ref(uid), function (snap) {
-            onData(snap.exists() ? snap.data().items || {} : null, snap.metadata.hasPendingWrites);
-          }, onError);
-        },
-        save: function (uid, items) {
-          return fs.setDoc(ref(uid), { items: items, updatedAt: fs.serverTimestamp() });
-        },
-        remove: function (uid) {
-          return fs.deleteDoc(ref(uid));
-        }
-      });
-    }).catch(function () {
+  // Firebase is loaded by cloud.js: in the top-level page on the published
+  // site (see the note there), or in this page when the app runs on its own.
+  var cloudReady = null;
+  try {
+    if (window.parent !== window && window.parent.SMISKI_CLOUD) cloudReady = window.parent.SMISKI_CLOUD;
+  } catch (e) {
+    /* parent on another origin */
+  }
+  cloudReady = cloudReady || window.SMISKI_CLOUD || null;
+  if (cloudReady) {
+    cloudReady.then(startCloud, function () {
       var box = document.getElementById("account");
       if (box) box.hidden = true; // sign-in unavailable; the site still works
     });

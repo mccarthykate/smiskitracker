@@ -199,6 +199,7 @@ ui <- page_sidebar(
     ),
     tags$link(rel = "stylesheet", href = "styles.css"),
     tags$script(src = "firebase-config.js"),
+    tags$script(src = "cloud.js"),
     tags$script(src = "tracker.js")
   ),
   div(
